@@ -1,0 +1,279 @@
+/*
+ * Токены оформления.
+ *
+ * ЕДИНСТВЕННОЕ место, где задаются цвета, радиусы, толщины и тени.
+ * В компонентах не должно быть ни одного литерального цвета или радиуса —
+ * только var(--...). Благодаря этому добавить тему значит добавить один
+ * блок ниже, а не править компоненты.
+ *
+ * Направление по умолчанию — нео-брутализм: нулевые радиусы, толстые чёрные
+ * границы, жёсткие тени без размытия, плоские насыщенные акценты.
+ */
+
+:root {
+  /* ---------- Геометрия ---------- */
+  --border-width: 3px;
+  --border-width-thin: 2px;
+  --border-width-hair: 1px;
+  /* Брутализм = прямые углы. В «мягких» темах здесь будет 8–12px. */
+  --radius: 0px;
+  --radius-sm: 0px;
+  --radius-pill: 0px;
+
+  /* Жёсткая тень: смещение без размытия. Это ключевой приём направления. */
+  --shadow-offset: 4px;
+  --shadow-offset-sm: 2px;
+  --shadow: var(--shadow-offset) var(--shadow-offset) 0 var(--color-shadow);
+  --shadow-sm: var(--shadow-offset-sm) var(--shadow-offset-sm) 0 var(--color-shadow);
+  --shadow-lg: 6px 6px 0 var(--color-shadow);
+
+  /* ---------- Шрифты ---------- */
+  /* Все три с полной кириллицей. У Space Grotesk и Martian Mono её нет —
+     на русском посыпалось бы в квадраты, поэтому они не используются. */
+  --font-display: var(--font-unbounded), system-ui, sans-serif;
+  --font-sans: var(--font-plex-sans), system-ui, sans-serif;
+  /* Моноширинный для времени и чисел: цифры не «пляшут» в сетке часов
+     при смене значений. */
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+
+  --text-xs: 0.6875rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.9375rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.5rem;
+  --text-2xl: 2rem;
+  --text-3xl: 2.75rem;
+
+  --tracking-display: -0.02em;
+  --tracking-caps: 0.08em;
+
+  /* ---------- Ритм ---------- */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-8: 3rem;
+
+  /* Высота одного часа в сетке дня. Опорная величина всего календаря. */
+  --hour-height: 64px;
+  /* Минимальная зона нажатия на мобильном — требование доступности. */
+  --touch-target: 44px;
+
+  /* ---------- Движение ---------- */
+  /* Коротко и резко: брутализм не терпит плавных пружин. */
+  --motion-duration: 120ms;
+  --motion-duration-slow: 200ms;
+  --motion-ease: cubic-bezier(0.2, 0, 0, 1);
+  /* Насколько элемент «уезжает» на тень при нажатии. */
+  --press-travel: 3px;
+}
+
+/* ================================================================== */
+/*  Тема: brutal (светлая, по умолчанию)                               */
+/* ================================================================== */
+
+:root,
+:root[data-theme='brutal'] {
+  color-scheme: light;
+
+  --color-bg: #f2eee3;
+  --color-surface: #ffffff;
+  --color-surface-alt: #f7f4ec;
+  --color-ink: #0a0a0a;
+  --color-ink-muted: #5c5a53;
+  --color-border: #0a0a0a;
+  --color-shadow: #0a0a0a;
+  --color-focus: #2563eb;
+
+  /* Акценты по смыслу, а не по виду: один цвет — одно значение.
+     Все проверены на контраст с чёрным текстом (WCAG AA и выше). */
+  --color-meeting: #ffd93d; /* встречи и совещания */
+  --color-report: #ff6b35; /* отчёты и сроки сдачи */
+  --color-ritual: #4ecdc4; /* регулярные действия */
+  --color-task: #c8b6ff; /* задачи из Битрикса */
+  --color-overdue: #ff3b30; /* просрочка */
+  --color-done: #06d6a0; /* выполнено */
+  --color-focus-block: #f7f4ec; /* свободный тайм-блок */
+
+  /* Текст на акцентных плашках всегда чёрный — так работает направление. */
+  --color-on-accent: #0a0a0a;
+
+  /* Сетка календаря */
+  --color-grid-line: #d8d3c4;
+  --color-grid-line-strong: #0a0a0a;
+  --color-now-line: #ff3b30;
+  --color-nonworking: #e8e3d6;
+}
+
+/* Белая основа, цвет выделяет встречи, задачи и статусы. */
+[data-theme='neutral'] {
+  color-scheme: light;
+
+  --color-bg: #ffffff;
+  --color-surface: #ffffff;
+  --color-surface-alt: #f7f8fa;
+  --color-ink: #232a34;
+  --color-ink-muted: #515c6b;
+  --color-border: #465263;
+  --color-shadow: #b0bac8;
+  --color-focus: #3163a3;
+
+  --color-meeting: #efcf77;
+  --color-report: #ebb397;
+  --color-ritual: #a9d5cf;
+  --color-task: #d0bfea;
+  --color-overdue: #a34a46;
+  --color-overdue-surface: #fbeeed;
+  --color-overdue-ink: #773832;
+  --color-done: #abd8ba;
+  --color-focus-block: #f4f6f9;
+  --color-on-accent: #232a34;
+
+  --color-grid-line: #d4d9e1;
+  --color-grid-line-strong: #465263;
+  --color-now-line: #a34a46;
+  --color-nonworking: #f1f3f6;
+
+  --shadow: var(--shadow-offset) var(--shadow-offset) 0 var(--color-shadow);
+  --shadow-sm: var(--shadow-offset-sm) var(--shadow-offset-sm) 0 var(--color-shadow);
+  --shadow-lg: 6px 6px 0 var(--color-shadow);
+}
+
+/* Светлое оформление настольного виджета в полном Планнере. */
+[data-theme='minimal'] {
+  color-scheme: light;
+
+  --color-bg: #ffffff;
+  --color-surface: #ffffff;
+  --color-surface-alt: #f4f6f9;
+  --color-ink: #1c2633;
+  --color-ink-muted: #536276;
+  --color-border: #596979;
+  --color-shadow: #34425524;
+  --color-focus: #3564a7;
+  --color-meeting: #f1dfa4;
+  --color-report: #f0d1c3;
+  --color-ritual: #cce4df;
+  --color-task: #d8e4f2;
+  --color-overdue: #a0433f;
+  --color-overdue-surface: #f9edeb;
+  --color-overdue-ink: #72312f;
+  --color-done: #c0dfcf;
+  --color-focus-block: #f1f5f9;
+  --color-on-accent: #1c2633;
+  --color-grid-line: #dce2ea;
+  --color-grid-line-strong: #596979;
+  --color-now-line: #a0433f;
+  --color-nonworking: #edf1f5;
+
+  --font-display: var(--font-sans);
+  --border-width: 2px;
+  --border-width-thin: 1px;
+  --radius: 12px;
+  --radius-sm: 6px;
+  --radius-pill: 15px;
+  --shadow: 0 3px 10px var(--color-shadow);
+  --shadow-sm: 0 1px 4px var(--color-shadow);
+  --shadow-lg: 0 8px 24px var(--color-shadow);
+  --press-travel: 1px;
+}
+
+/* ================================================================== */
+/*  Тема: brutal-dark                                                  */
+/* ================================================================== */
+
+:root[data-theme='brutal-dark'] {
+  color-scheme: dark;
+
+  --color-bg: #0a0a0a;
+  --color-surface: #161616;
+  --color-surface-alt: #1f1f1f;
+  --color-ink: #f2eee3;
+  --color-ink-muted: #9b978c;
+  /* В тёмной теме граница и тень светлые — инвертированная жёсткая тень
+     выглядит так же выразительно, как чёрная на светлом. */
+  --color-border: #f2eee3;
+  --color-shadow: #f2eee3;
+  --color-focus: #60a5fa;
+
+  --color-meeting: #ffd93d;
+  --color-report: #ff7a4d;
+  --color-ritual: #4ecdc4;
+  --color-task: #b9a3ff;
+  --color-overdue: #ff5247;
+  --color-done: #06d6a0;
+  --color-focus-block: #1f1f1f;
+
+  /* Плашки остаются светлыми с чёрным текстом — это и держит стиль */
+  --color-on-accent: #0a0a0a;
+
+  --color-grid-line: #2e2e2e;
+  --color-grid-line-strong: #f2eee3;
+  --color-now-line: #ff5247;
+  --color-nonworking: #121212;
+}
+
+/* ================================================================== */
+/*  Системная тема                                                     */
+/* ================================================================== */
+
+/*
+ * Если пользователь не выбрал тему явно (нет data-theme), следуем системной.
+ * Явный выбор должен побеждать в обе стороны, поэтому правила с
+ * [data-theme] выше по специфичности не перекрываются этим блоком.
+ */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+
+    --color-bg: #0a0a0a;
+    --color-surface: #161616;
+    --color-surface-alt: #1f1f1f;
+    --color-ink: #f2eee3;
+    --color-ink-muted: #9b978c;
+    --color-border: #f2eee3;
+    --color-shadow: #f2eee3;
+    --color-focus: #60a5fa;
+
+    --color-report: #ff7a4d;
+    --color-task: #b9a3ff;
+    --color-overdue: #ff5247;
+    --color-focus-block: #1f1f1f;
+
+    --color-grid-line: #2e2e2e;
+    --color-grid-line-strong: #f2eee3;
+    --color-now-line: #ff5247;
+    --color-nonworking: #121212;
+  }
+}
+
+/* ================================================================== */
+/*  Уважение к системным настройкам доступности                        */
+/* ================================================================== */
+
+/*
+ * Резкие сдвиги — основа визуального языка, но для тех, кто попросил
+ * уменьшить анимацию, они особенно неприятны. Отключаем движение,
+ * сохраняя статический вид.
+ */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-duration: 0ms;
+    --motion-duration-slow: 0ms;
+    --press-travel: 0px;
+  }
+  [data-theme='minimal'] { --press-travel: 0px; }
+}
+
+/* Повышенный контраст: убираем приглушённые оттенки */
+@media (prefers-contrast: more) {
+  :root,
+  [data-theme='neutral'],
+  [data-theme='minimal'] {
+    --color-ink-muted: var(--color-ink);
+    --color-grid-line: var(--color-border);
+    --border-width-hair: var(--border-width-thin);
+  }
+}

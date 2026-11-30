@@ -1,0 +1,132 @@
+# Развёртывание планнера на отдельном VPS в РФ.
+#
+# Запуск:  docker compose --env-file ../.env up -d
+# Логи:    docker compose logs -f web worker
+#
+# Caddy сам получает и продлевает TLS-сертификат — для встройки в Битрикс
+# нужен валидный HTTPS, самоподписанный портал в iframe не пустит.
+
+name: planner-bitrix
+
+services:
+  postgres:
+    # Debian-образ, не alpine: musl не содержит glibc-локалей, и initdb
+    # с --locale=ru_RU.utf8 на alpine падает. Русская локаль нужна по
+    # дизайну (сортировка, FTS блокнота), поэтому образ полный.
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-planner}
+      POSTGRES_USER: ${POSTGRES_USER:-planner}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?нужен POSTGRES_PASSWORD}
+      # Русская сортировка через ICU: libc-локаль ru_RU.utf8 в официальном
+      # образе не сгенерирована (initdb падает), а ICU-коллация ru-RU
+      # встроена и даёт корректный порядок «ё» и регистра. Полнотекстовый
+      # поиск ('russian') от локали кластера не зависит.
+      POSTGRES_INITDB_ARGS: '--locale-provider=icu --icu-locale=ru-RU --locale=C.UTF-8 --encoding=UTF8'
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-planner} -d ${POSTGRES_DB:-planner}']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    # Наружу не публикуем: доступ только из сети compose
+    expose:
+      - '5432'
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # appendonly — чтобы отложенные задания напоминаний переживали рестарт.
+    # Без этого после перезапуска сервера сотрудники не получат напоминания,
+    # запланированные на ближайшие дни.
+    command: >
+      redis-server
+      --appendonly yes
+      --appendfsync everysec
+      --maxmemory 512mb
+      --maxmemory-policy noeviction
+    volumes:
+      - ./data/redis:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    expose:
+      - '6379'
+
+  web:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+      target: web
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-planner}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-planner}?schema=public
+      PORT: '3000'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Наружу web по умолчанию не публикуется. Как его видит краевой
+    # прокси конкретного сервера — задаёт override-файл:
+    #   docker-compose.hostedge.yml — host-nginx проксирует на 127.0.0.1:3100
+    #   (текущий сервер, Амстердам).
+    volumes:
+      # PDF и выгрузки — общий том с воркером: веб отдаёт файлы,
+      # которые генерирует воркер.
+      - ./data/storage:/app/storage
+    expose:
+      - '3000'
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://localhost:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  worker:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+      target: worker
+    restart: unless-stopped
+    env_file:
+      - ../.env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-planner}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-planner}?schema=public
+      # Воркер рендерит PDF, обращаясь к web по внутренней сети (появится с M5)
+      INTERNAL_WEB_URL: http://web:3000
+    # Зависимость только от БД: состояние воркера живёт в Postgres (очередей
+    # в Redis больше нет), а web появится только с M5 — нельзя блокироваться
+    # на несуществующем сервисе.
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./data/storage:/app/storage
+
+  # Caddy для выделенного сервера. За существующим прокси используйте publish-loopback.yml.
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - '80:80'
+      - '443:443'
+    environment:
+      # Домен приложения, например planner.example.com
+      PLANNER_DOMAIN: ${PLANNER_DOMAIN:?нужен PLANNER_DOMAIN}
+      # Домен портала — для заголовка frame-ancestors
+      BITRIX_PORTAL_DOMAIN: ${BITRIX_PORTAL_DOMAIN:?нужен BITRIX_PORTAL_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:-admin@localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy-data:/data
+      - ./caddy-config:/config
+    depends_on:
+      - web
+    profiles:
+      - standalone-edge

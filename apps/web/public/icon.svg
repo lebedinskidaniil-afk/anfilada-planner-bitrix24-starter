@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Иконка в духе дизайн-системы: жёсткая тень, нулевые радиусы -->
+  <rect width="512" height="512" fill="#f2eee3"/>
+  <rect x="88" y="104" width="320" height="320" fill="#0a0a0a"/>
+  <rect x="72" y="88" width="320" height="320" fill="#ffd93d" stroke="#0a0a0a" stroke-width="14"/>
+  <rect x="72" y="88" width="320" height="86" fill="#0a0a0a"/>
+  <rect x="118" y="214" width="64" height="64" fill="#0a0a0a"/>
+  <rect x="214" y="214" width="64" height="64" fill="#0a0a0a"/>
+  <rect x="310" y="214" width="64" height="64" fill="#ff6b35" stroke="#0a0a0a" stroke-width="10"/>
+  <rect x="118" y="310" width="64" height="64" fill="#4ecdc4" stroke="#0a0a0a" stroke-width="10"/>
+  <rect x="214" y="310" width="64" height="64" fill="#0a0a0a"/>
+</svg>

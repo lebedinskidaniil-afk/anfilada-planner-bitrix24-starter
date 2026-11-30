@@ -1,0 +1,215 @@
+/*
+ * Печатная тема.
+ *
+ * Отдельная от экранной сознательно: цветные плашки на бумаге съедают
+ * картридж и теряют контраст в ч/б. Поэтому заливки заменяются рамками и
+ * штриховкой, а палитра сводится к чёрному на белом.
+ *
+ * Эти же правила действуют и при `Ctrl+P`, и при генерации PDF через
+ * headless Chromium — поэтому результат совпадает, а не «похож».
+ */
+
+@media print {
+  /* ---------- Страница ---------- */
+  @page {
+    size: A4 portrait;
+    margin: 14mm 12mm 16mm;
+  }
+
+  @page landscape {
+    size: A4 landscape;
+    margin: 12mm 14mm 14mm;
+  }
+
+  /* ---------- Переопределение токенов на печать ---------- */
+  :root,
+  :root[data-theme='brutal'],
+  :root[data-theme='brutal-dark'],
+  [data-theme='neutral'],
+  [data-theme='minimal'] {
+    color-scheme: light;
+
+    --color-bg: #ffffff;
+    --color-surface: #ffffff;
+    --color-surface-alt: #ffffff;
+    --color-ink: #000000;
+    --color-ink-muted: #444444;
+    --color-border: #000000;
+    /* Жёсткие тени на бумаге выглядят грязью — убираем */
+    --color-shadow: transparent;
+    --shadow-offset: 0px;
+    --shadow: none;
+    --shadow-sm: none;
+    --shadow-lg: none;
+
+    /* Акценты обесцвечиваются: смысл передаётся рамкой и подписью,
+       а не цветом — лист обязан читаться в ч/б */
+    --color-meeting: #ffffff;
+    --color-report: #ffffff;
+    --color-ritual: #ffffff;
+    --color-task: #ffffff;
+    --color-overdue: #ffffff;
+    --color-done: #ffffff;
+    --color-on-accent: #000000;
+
+    --color-grid-line: #b0b0b0;
+    --color-grid-line-strong: #000000;
+    --color-now-line: #000000;
+    --color-nonworking: #f0f0f0;
+
+    --motion-duration: 0ms;
+    --press-travel: 0px;
+  }
+
+  html,
+  body {
+    background: #ffffff;
+    color: #000000;
+    /* На бумаге мелкий текст читается хуже — поднимаем базовый размер */
+    font-size: 10.5pt;
+    overflow: visible;
+  }
+
+  /* ---------- Что не печатаем ---------- */
+  .no-print,
+  nav,
+  button:not(.print-keep),
+  [role='toolbar'],
+  [data-print='hide'] {
+    display: none !important;
+  }
+
+  /* ---------- Разрывы страниц ----------
+     Главный дефект самодельной печати — встреча, разорванная пополам
+     между страницами. Эти правила его и закрывают. */
+  .print-block,
+  .event-card,
+  .task-row,
+  tr,
+  li {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-page-break {
+    break-after: page;
+    page-break-after: page;
+  }
+
+  h1,
+  h2,
+  h3 {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  /* Заголовок таблицы повторяется на каждой странице — иначе на втором
+     листе непонятно, что за колонки */
+  thead {
+    display: table-header-group;
+  }
+
+  tfoot {
+    display: table-footer-group;
+  }
+
+
+  .print-checkbox {
+    display: inline-block;
+    width: 4mm;
+    height: 4mm;
+    border: 0.4mm solid #000000;
+    margin-right: 2mm;
+    vertical-align: -0.5mm;
+  }
+
+  /* ---------- Ссылки ---------- */
+  /* На бумаге подчёркивание бесполезно, а адрес иногда нужен */
+  a {
+    color: #000000;
+    text-decoration: none;
+  }
+
+  a[data-print-url]::after {
+    content: ' (' attr(href) ')';
+    font-size: 8pt;
+    color: #444444;
+  }
+
+  /* ---------- Нерабочие дни ----------
+     Вместо серой заливки — диагональная штриховка: различима и в ч/б,
+     и на дешёвом принтере */
+  .nonworking {
+    background-image: repeating-linear-gradient(
+      45deg,
+      #000000 0,
+      #000000 0.2mm,
+      transparent 0.2mm,
+      transparent 1.6mm
+    );
+    background-color: #ffffff;
+  }
+
+  /* Тип события обозначается толщиной и стилем рамки, а не цветом */
+  .event-card[data-kind='MEETING'] {
+    border-left: 1.2mm solid #000000;
+  }
+  .event-card[data-kind='REPORT'] {
+    border-left: 1.2mm double #000000;
+  }
+  .event-card[data-kind='RITUAL'] {
+    border-left: 1.2mm dashed #000000;
+  }
+  .event-card[data-kind='CHECK'] {
+    border-left: 1.2mm dotted #000000;
+  }
+
+  /* Фон плашек печатаем принудительно там, где он несёт смысл */
+  .print-force-bg {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/*  Макет print-роутов                                                 */
+/* ------------------------------------------------------------------ */
+
+/*
+ * Эти правила действуют и на экране: print-роут открывается в браузере
+ * как обычная страница, и выглядеть должен так же, как будет напечатан.
+ * Иначе расхождение «экран / PDF» заметят уже на бумаге.
+ */
+.print-sheet {
+  width: 186mm; /* A4 книжная минус поля */
+  margin: 0 auto;
+  background: #ffffff;
+  color: #000000;
+  font-family: var(--font-sans);
+  font-size: 10.5pt;
+  line-height: 1.35;
+}
+
+.print-sheet--landscape {
+  width: 269mm; /* A4 альбомная минус поля */
+}
+
+.print-sheet__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  border-bottom: 1mm solid #000000;
+  padding-bottom: 2mm;
+  margin-bottom: 4mm;
+}
+
+.print-sheet__footer {
+  border-top: 0.3mm solid #000000;
+  padding-top: 2mm;
+  margin-top: 6mm;
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 8pt;
+  color: #444444;
+}

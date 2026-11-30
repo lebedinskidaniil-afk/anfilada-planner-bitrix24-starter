@@ -1,0 +1,297 @@
+@import 'tailwindcss';
+@import './tokens.css';
+@import './print.css';
+
+/*
+ * Мост между токенами и утилитами Tailwind.
+ *
+ * Благодаря этому в разметке можно писать `bg-surface` и `border-ink`, но
+ * значение всё равно приходит из токена — одна точка правды.
+ */
+@theme inline {
+  --color-bg: var(--color-bg);
+  --color-surface: var(--color-surface);
+  --color-surface-alt: var(--color-surface-alt);
+  --color-ink: var(--color-ink);
+  --color-ink-muted: var(--color-ink-muted);
+  --color-border-ink: var(--color-border);
+  --color-meeting: var(--color-meeting);
+  --color-report: var(--color-report);
+  --color-ritual: var(--color-ritual);
+  --color-task: var(--color-task);
+  --color-overdue: var(--color-overdue);
+  --color-done: var(--color-done);
+  --color-on-accent: var(--color-on-accent);
+  --color-grid-line: var(--color-grid-line);
+  --color-now-line: var(--color-now-line);
+  --color-nonworking: var(--color-nonworking);
+
+  --font-display: var(--font-display);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+
+  --radius-brutal: var(--radius);
+}
+
+/* ================================================================== */
+/*  База                                                               */
+/* ================================================================== */
+
+* {
+  /* Границы рисуем вручную там, где нужно, но толщина берётся из токена */
+  border-color: var(--color-border);
+}
+
+html {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  /* Отключаем автоподгонку размера текста в мобильном Safari: она ломает
+     почасовую сетку, растягивая подписи часов. */
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  font-size: var(--text-base);
+  line-height: 1.45;
+  /* Приложение живёт в iframe Битрикса: горизонтальная прокрутка страницы
+     недопустима, широкое содержимое прокручивается внутри своих блоков. */
+  overflow-x: hidden;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-display);
+  letter-spacing: var(--tracking-display);
+  font-weight: 700;
+  margin: 0;
+  line-height: 1.1;
+}
+
+/* Время, числа и даты — только моноширинным */
+time,
+.tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ================================================================== */
+/*  Фокус                                                              */
+/* ================================================================== */
+
+/*
+ * Обязателен и заметен. В брутализме соблазн убрать обводку особенно велик,
+ * но без неё интерфейс недоступен с клавиатуры — а у нас весь планнер
+ * рассчитан на горячие клавиши.
+ */
+:focus-visible {
+  outline: var(--border-width) solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* ================================================================== */
+/*  Утилиты направления                                                */
+/* ================================================================== */
+
+@utility brutal-box {
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+@utility brutal-box-flat {
+  background: var(--color-surface);
+  border: var(--border-width-thin) solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+/*
+ * Нажатие: элемент уезжает в сторону тени, тень обнуляется. Получается
+ * физическое «вдавливание» без градиентов и размытий.
+ * Наведение (только устройства с курсором): элемент «приподнимается» —
+ * каждый кликабельный элемент отвечает руке ещё до клика.
+ */
+@utility brutal-press {
+  cursor: pointer;
+  transition:
+    transform var(--motion-duration) var(--motion-ease),
+    box-shadow var(--motion-duration) var(--motion-ease);
+
+  @media (hover: hover) {
+    &:hover:not(:disabled):not(:active) {
+      transform: translate(calc(var(--press-travel) * -0.5), calc(var(--press-travel) * -0.5));
+      box-shadow: var(--shadow);
+    }
+  }
+
+  &:active:not(:disabled) {
+    transform: translate(var(--press-travel), var(--press-travel));
+    box-shadow: 0 0 0 var(--color-shadow);
+  }
+}
+
+/* На телефоне час сетки компактнее — день помещается без марафона скролла */
+@media (max-width: 1023px) {
+  :root {
+    --hour-height: 44px;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/*  Завершение задачи: зачеркнуть и погасить сразу по клику            */
+/* ------------------------------------------------------------------ */
+
+[data-task-row] {
+  transition: opacity var(--motion-duration-slow) var(--motion-ease);
+}
+
+[data-task-row].task-completing {
+  opacity: 0.4;
+}
+
+[data-task-row].task-completing .task-title {
+  /* Линия «прочерчивается» слева направо — физика ручки по бумаге */
+  background-image: linear-gradient(currentColor, currentColor);
+  background-repeat: no-repeat;
+  background-position: 0 55%;
+  background-size: 0% 2px;
+  animation: task-strike var(--motion-duration-slow) var(--motion-ease) forwards;
+}
+
+@keyframes task-strike {
+  to {
+    background-size: 100% 2px;
+  }
+}
+
+[data-task-row].task-completing .complete-btn {
+  animation: check-pop var(--motion-duration-slow) var(--motion-ease);
+}
+
+@keyframes check-pop {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.35) rotate(-6deg); }
+  100% { transform: scale(1); }
+}
+
+/* Уже завершённые (вкладка «завершённые»): статичное зачёркивание */
+.task-done .task-title {
+  text-decoration: line-through;
+  color: var(--color-ink-muted);
+}
+
+/* Любой кликабельный элемент — явный курсор и живой отклик */
+button:not(:disabled),
+summary,
+select,
+input[type='date'],
+input[type='time'] {
+  cursor: pointer;
+}
+
+summary {
+  transition: opacity var(--motion-duration) var(--motion-ease);
+}
+@media (hover: hover) {
+  summary:hover {
+    opacity: 0.75;
+  }
+  /* Строки таблиц подсвечиваются под курсором */
+  tbody tr {
+    transition: background-color var(--motion-duration) var(--motion-ease);
+  }
+  tbody tr:hover {
+    background: var(--color-surface-alt);
+  }
+  /* Текстовые ссылки отвечают подчёркиванием, даже если класс забыли.
+     Крупные ссылки-карточки (день месяца, карточка объекта) не трогаем —
+     подчёркивать весь блок некрасиво. */
+  main td a:hover,
+  main li a:hover,
+  main p a:hover {
+    text-decoration-line: underline;
+    text-underline-offset: 3px;
+  }
+}
+
+/* Надпись капслоком в разрядку — для заголовков секций и бейджей */
+@utility brutal-caps {
+  font-family: var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-caps);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+/* Полоса-разделитель во всю толщину границы */
+@utility brutal-rule {
+  border: 0;
+  border-top: var(--border-width) solid var(--color-border);
+  margin: 0;
+}
+
+/* Широкое содержимое прокручивается внутри себя, не растягивая страницу */
+@utility scroll-x {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+/* Поле ввода направления: тонкая рамка, слегка утопленный фон */
+@utility input-brutal {
+  border: var(--border-width-thin) solid var(--color-border);
+  background: var(--color-surface-alt);
+  padding: 0.375rem 0.5rem;
+  font-size: var(--text-sm);
+}
+
+/* Кнопка направления: рамка + жёсткая тень (нажатие — brutal-press) */
+@utility btn-brutal {
+  border: var(--border-width-thin) solid var(--color-border);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+  font-weight: 700;
+}
+
+/* Маленький бейдж/чип */
+@utility chip-brutal {
+  border: var(--border-width-hair) solid var(--color-border);
+  padding: 0.125rem 0.5rem;
+  font-weight: 600;
+}
+
+/* Кнопки, проявляющиеся при наведении на плашку (.group);
+   на тач-экранах наведения нет — видны всегда */
+.hover-reveal {
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.group:hover .hover-reveal,
+.group:focus-within .hover-reveal {
+  opacity: 1;
+}
+@media (hover: none) {
+  .hover-reveal {
+    opacity: 1;
+  }
+}
+
+/* Колонка «сегодня» в неделе: чёткая рамка + тёплое свечение наружу */
+.glow-today {
+  position: relative;
+  z-index: 1;
+  border-width: var(--border-width) !important;
+  box-shadow:
+    var(--shadow),
+    0 0 18px 4px rgba(250, 204, 21, 0.55),
+    0 0 46px 10px rgba(250, 204, 21, 0.28);
+}

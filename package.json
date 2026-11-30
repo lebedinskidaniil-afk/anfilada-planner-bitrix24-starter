@@ -1,0 +1,30 @@
+{
+  "name": "planner-bitrix",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Планнер для Битрикс24 — личный план, Секретарь, отчёты и координация",
+  "packageManager": "pnpm@9.15.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @planner/web dev",
+    "dev:worker": "pnpm --filter @planner/worker dev",
+    "build": "pnpm -r --filter=!@planner/mobile build",
+    "start": "pnpm --filter @planner/web start",
+    "lint": "pnpm -r lint",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "db:generate": "pnpm --filter @planner/db generate",
+    "db:migrate": "pnpm --filter @planner/db migrate",
+    "db:push": "pnpm --filter @planner/db push",
+    "db:seed": "pnpm --filter @planner/db seed",
+    "db:studio": "pnpm --filter @planner/db studio",
+    "format": "prettier --write \"**/*.{ts,tsx,js,json,md,css}\""
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "prettier": "^3.4.2",
+    "typescript": "^5.7.2"
+  }
+}

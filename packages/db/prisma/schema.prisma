@@ -1,0 +1,1377 @@
+
+//
+// Размещение данных: собственная Postgres, а не хранилище Битрикса.
+// Причина не в предпочтениях — методы `entity.*` через вебхук отдают 403,
+// они доступны только локальному приложению. Своя БД к тому же нужна для
+// полнотекстового поиска по блокноту и отложенных заданий напоминаний.
+
+generator client {
+  provider        = "prisma-client-js"
+  output          = "../generated/client"
+  previewFeatures = ["fullTextSearchPostgres"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/* ================================================================== */
+/*  Авторизация и портал                                               */
+/* ================================================================== */
+
+/// Конфигурация портала. Одна строка — приложение пока одноарендное.
+///
+/// Вынесено в таблицу, а не в переменные окружения, потому что часть
+/// значений появляется только во время работы: ID бота после регистрации,
+/// `application_token` из первого события, ID привязанных placement.
+model PortalConfig {
+  id     Int    @id @default(1)
+  domain String
+
+  /// ID бота на портале после `imbot.register`.
+  botId Int?
+  /// Собственный CLIENT_ID для вызовов `imbot.*` через вебхук.
+  /// Без него портал отвечает CLIENT_ID_NOT_SPECIFIED.
+  botClientId String?
+  /// Токен приложения из события бота — им проверяем подлинность входящих.
+  botAppToken String?
+  /// ID зарегистрированных команд бота: `{"план": 12, "задачи": 13}`.
+  botCommandIds Json @default("{}")
+
+  /// Установлено ли локальное приложение (даёт placement.* и event.*).
+  appInstalled   Boolean   @default(false)
+  appInstalledAt DateTime?
+  /// Страница приложения на портале (…/marketplace/app/<id>/) — узнаётся
+  /// сама через app.info при открытии из Битрикса; ссылки бота ведут сюда,
+  /// чтобы планнер открывался ВНУТРИ Битрикса (и на телефоне тоже).
+  appPage String?
+  /// Привязанные точки встройки, чтобы при обновлении снять старые.
+  boundPlacements Json @default("[]")
+
+
+  timeZone String @default("Europe/Moscow")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("portal_config")
+}
+
+/// OAuth-токены Битрикса, по одному набору на пользователя.
+///
+/// Почему по пользователю, а не один на портал: вебхук работает от имени
+
+
+/// событие в её календарь можно только её же токеном, который мы получаем,
+/// когда она открывает приложение. Фоновый воркер берёт токен владельца
+/// календаря из этой таблицы.
+model BitrixAuth {
+  id            Int      @id @default(autoincrement())
+  bitrixUserId  Int      @unique
+  /// Зашифрован AES-256-GCM, ключ в TOKEN_ENCRYPTION_KEY. В открытом виде
+  /// не хранится никогда.
+  accessToken   String
+  refreshToken  String
+  expiresAt     DateTime
+  /// Скоупы, выданные приложению этим пользователем.
+  scope         String?
+  memberId      String?
+  /// Последняя успешная проверка токена — для диагностики.
+  lastVerifiedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user BitrixUser @relation(fields: [bitrixUserId], references: [bitrixId], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("bitrix_auth")
+}
+
+/// Сессия пользователя в приложении.
+model Session {
+  id           String   @id @default(cuid())
+  bitrixUserId Int
+  /// Хэш токена сессии — сам токен только в cookie у клиента.
+  tokenHash    String   @unique
+  /// Открыта внутри iframe Битрикса или как отдельная страница.
+  inIframe     Boolean  @default(false)
+  userAgent    String?
+  ipAddress    String?
+  expiresAt    DateTime
+  lastSeenAt   DateTime @default(now())
+  createdAt    DateTime @default(now())
+
+  user BitrixUser @relation(fields: [bitrixUserId], references: [bitrixId], onDelete: Cascade)
+
+  @@index([bitrixUserId])
+  @@index([expiresAt])
+  @@map("session")
+}
+
+/* ================================================================== */
+/*  Зеркало справочников Битрикса                                      */
+/* ================================================================== */
+
+model BitrixUser {
+  bitrixId     Int      @id
+  name         String
+  lastName     String
+  secondName   String?
+  email        String?
+  workPosition String?
+  photoUrl     String?
+  mobile       String?
+  /// IANA-зона. На портале встречаются Europe/Moscow и Asia/Riyadh —
+  /// обе UTC+3 без переходов, но расчёты всё равно идём через зону.
+  timeZone     String   @default("Europe/Moscow")
+  isActive     Boolean  @default(true)
+  departmentIds Int[]   @default([])
+  isPortalAdmin Boolean @default(false)
+  /// Супервизор: может открыть планнер ЛЮБОГО сотрудника (исполнительный
+  /// директор смотрит планнеры команды). Точечное ведение — Delegation.
+  canViewAllPlanners Boolean @default(false)
+  /// Доступ к приложению: пользователь видит своё, админ — настройки.
+  appRole      AppRole  @default(USER)
+  lastSyncedAt DateTime @default(now())
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  auth             BitrixAuth?
+  sessions         Session[]
+  coordinationWeeks CoordinationWeek[]
+  settings         UserSettings?
+  series           Series[]
+  timeBlocks       TimeBlock[]
+  taskPlans        TaskPlan[]
+  dayPlans         DayPlan[]
+  dayPlanItems     DayPlanItem[]
+  dayPlanMoves     DayPlanMove[]
+  secretaryLog     SecretaryMessage[]
+  delegationsHeld  Delegation[]  @relation("delegationAssistant")
+  delegationsGiven Delegation[]  @relation("delegationPrincipal")
+  notes            Note[]
+  comments         Comment[]
+  responsibleTasks TaskMirror[]  @relation("taskResponsible")
+  aiThreads        AiThread[]
+  auditEntries     AuditLog[]
+  mcpTokens        McpToken[]
+  printJobs        PrintJob[]
+
+  @@index([isActive])
+  @@map("bitrix_user")
+}
+
+enum AppRole {
+  USER
+  MANAGER
+  ADMIN
+}
+
+model Department {
+  bitrixId Int     @id
+  name     String
+  parentId Int?
+  headId   Int?
+  sort     Int     @default(0)
+
+  @@map("department")
+}
+
+/* ================================================================== */
+/*  Настройки пользователя                                             */
+/* ================================================================== */
+
+model UserSettings {
+  bitrixUserId Int @id
+
+  /// Начало рабочего дня в минутах от полуночи. Напоминания «в начале дня»
+
+  workDayStartMin Int @default(540) // 09:00
+  workDayEndMin   Int @default(1080) // 18:00
+  /// 1 = понедельник (ISO).
+  weekStartsOn    Int @default(1)
+
+  /// Тихие часы: напоминание, попавшее в это окно, сдвигается на ближайшее
+  /// разрешённое время, а не теряется.
+  quietHoursStartMin Int     @default(1320) // 22:00
+  quietHoursEndMin   Int     @default(480) // 08:00
+  /// Присылать ли напоминания в выходные и праздники.
+  notifyOnWeekends   Boolean @default(false)
+
+  /// Считать «за N дней» в рабочих днях, а не календарных.
+  countWorkingDaysByDefault Boolean @default(true)
+
+  /// Каналы доставки по умолчанию, в порядке приоритета.
+  defaultChannels ReminderChannel[] @default([BITRIX_BOT])
+
+  /// Утренний дайджест и вечерний разбор — время в минутах от полуночи.
+  dailyDigestMin   Int?    @default(540)
+  eveningReviewMin Int?    @default(1080)
+  digestEnabled    Boolean @default(true)
+
+  locale String @default("ru")
+  /// Код темы оформления: brutal, brutal-dark и т.д.
+  theme  String @default("brutal")
+  /// Уважать системную тему вместо явно выбранной.
+  themeFollowSystem Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user BitrixUser @relation(fields: [bitrixUserId], references: [bitrixId], onDelete: Cascade)
+
+  @@map("user_settings")
+}
+
+/// Производственный календарь РФ.
+///
+/// Нужен, чтобы «начни готовить отчёт за 3 рабочих дня» не попадало на
+/// новогодние каникулы. Без этой таблицы напоминание о событии 12 января
+/// ушло бы 9 января — в праздники.
+model Holiday {
+  date        DateTime @id @db.Date
+  name        String
+  /// Рабочий день, перенесённый на выходную дату.
+  isWorkingDay Boolean @default(false)
+  year        Int
+
+  @@index([year])
+  @@map("holiday")
+}
+
+/* ================================================================== */
+/*  Ядро планнера: правила, напоминания, вхождения                     */
+/* ================================================================== */
+
+enum SeriesKind {
+  /// Совещание или встреча
+  MEETING
+  /// Отчёт с датой сдачи
+  REPORT
+  /// Регулярное действие: «запросить планы у команды»
+  RITUAL
+  /// Контрольная проверка: «проконтролировать панель управления»
+  CHECK
+}
+
+
+///
+/// Поддерживает и `rrule` (RFC 5545), и явный список `rdates`. Второе нужно
+/// для её встреч с собственниками: они раз в две недели по средам, но время
+/// плавает (14:00 и 15:00 в разных вхождениях), поэтому чистым правилом
+/// повторения их не описать. Проверено по её календарю: 24.09 15:00,
+/// 07.10 14:00, 21.10 14:00, 05.11 15:00, 19.11 15:00, 03.12 15:00, 17.12 15:00.
+model Series {
+  id      String     @id @default(cuid())
+  ownerId Int
+  title   String
+  description String?
+  kind    SeriesKind @default(MEETING)
+
+  /// Строка RFC 5545 без префикса, например
+  /// `FREQ=WEEKLY;INTERVAL=2;BYDAY=WE`. Пусто, если серия задана только rdates.
+  rrule     String?
+  /// Начало отсчёта серии.
+  dtStart   DateTime
+  /// Длительность одного вхождения в минутах.
+  durationMin Int     @default(60)
+  /// Зона, в которой заданы правила: «среда 15:00» — это 15:00 здесь.
+  timeZone  String   @default("Europe/Moscow")
+
+  /// Явные даты вхождений поверх rrule — для плавающего времени.
+  rdates    DateTime[] @default([])
+  /// Исключённые даты (отменённые вхождения).
+  exdates   DateTime[] @default([])
+  /// Дата окончания серии, если задана.
+  until     DateTime?
+
+  location    String?
+  /// Участники — ID пользователей Битрикса.
+  attendeeIds Int[]   @default([])
+  color       String  @default("#000000")
+
+  /// Создавать ли событие в календаре Битрикса для каждого вхождения.
+  syncToBitrixCalendar Boolean @default(false)
+
+  bitrixSectionId      Int?
+
+  /// Выключенные правила не материализуются и не напоминают. Правила,
+  /// у которых день и время пока неизвестны, заводим выключенными.
+  isActive Boolean @default(true)
+  /// Подсказка для экрана настройки: что именно нужно уточнить.
+  setupHint String?
+
+  sortOrder Int @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  owner       BitrixUser       @relation(fields: [ownerId], references: [bitrixId], onDelete: Cascade)
+  reminders   SeriesReminder[]
+  occurrences Occurrence[]
+  notes       Note[]
+
+  @@index([ownerId, isActive])
+  @@map("series")
+}
+
+enum ReminderChannel {
+  /// Сообщение от бота в чат Битрикса. Единственный канал с кнопками.
+  BITRIX_BOT
+  /// Уведомление в «колокольчик». Резерв, если бот недоступен.
+  BITRIX_NOTIFY
+  /// Push в мобильное приложение.
+  PUSH
+  EMAIL
+  TELEGRAM
+}
+
+enum ReminderAnchor {
+  /// Отсчёт от начала события.
+  START
+  /// Отсчёт от конца события.
+  END
+  /// В начале рабочего дня за N дней до события. Так заданы почти все
+
+  DAY_START
+}
+
+/// Ступень напоминания. У одного правила их несколько.
+///
+/// Пример для встречи с собственниками из ТЗ:
+///   −3 дня, DAY_START  — «начни готовить отчёт, встреча через 3 дня»
+///   −1 день, DAY_START
+///    0 дней, DAY_START — «сегодня встреча»
+///   −60 минут, START
+model SeriesReminder {
+  id       String @id @default(cuid())
+  seriesId String
+
+  /// Смещение в минутах. Отрицательное — до события.
+  /// Для DAY_START смещение задаёт день: −4320 = за 3 дня.
+  offsetMinutes Int
+  anchor        ReminderAnchor @default(START)
+  /// Считать смещение в рабочих днях (пропуская выходные и праздники).
+  useWorkingDays Boolean       @default(false)
+
+  channel ReminderChannel @default(BITRIX_BOT)
+
+  /// Шаблон текста. Подстановки: {{title}}, {{daysLeft}}, {{time}},
+  /// {{date}}, {{location}}, {{attendees}}.
+  template String
+
+  /// Требовать подтверждения кнопкой «Готово».
+  requiresConfirmation Boolean @default(false)
+  /// Через сколько минут без подтверждения напомнить повторно.
+  repeatAfterMin       Int?
+  /// Кому сообщить, если подтверждения так и нет.
+  escalateToIds        Int[]   @default([])
+  escalateAfterMin     Int?
+
+  isActive Boolean @default(true)
+  sortOrder Int    @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  series Series        @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+  jobs   ReminderJob[]
+
+  @@index([seriesId])
+  @@map("series_reminder")
+}
+
+enum OccurrenceStatus {
+  PLANNED
+  DONE
+  SKIPPED
+  /// Перенесено — фактическое время в startAt, исходное в originalStartAt.
+  MOVED
+}
+
+/// Материализованное вхождение правила.
+///
+/// Правила разворачиваются в конкретные вхождения на горизонт
+/// OCCURRENCE_HORIZON_DAYS. Материализация нужна, чтобы можно было
+/// перенести или пропустить ОДНО вхождение, привязать к нему заметку и
+/// увидеть историю: сдан ли отчёт за октябрь.
+model Occurrence {
+  id       String @id @default(cuid())
+  seriesId String
+
+  /// Время по правилу — ключ идемпотентности при перегенерации.
+  originalStartAt DateTime
+  /// Фактическое время с учётом переносов.
+  startAt         DateTime
+  endAt           DateTime
+
+  status      OccurrenceStatus @default(PLANNED)
+  completedAt DateTime?
+  /// Заметка о переносе или пропуске.
+  statusNote  String?
+
+  /// ID события в календаре Битрикса, если синхронизируем.
+  bitrixEventId Int?
+
+  /// Переопределение названия для конкретного вхождения.
+  titleOverride String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  series     Series        @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+  reminders  ReminderJob[]
+  timeBlocks TimeBlock[]
+  notes      Note[]
+
+  /// Перегенерация правил не должна плодить дубли вхождений.
+  @@unique([seriesId, originalStartAt])
+  @@index([startAt])
+  @@index([status, startAt])
+  @@map("occurrence")
+}
+
+enum ReminderJobStatus {
+  PENDING
+  SENT
+  /// Подтверждено кнопкой «Готово».
+  ACKED
+  FAILED
+  /// Отменено: вхождение перенесли, пропустили или правило выключили.
+  CANCELLED
+  /// Подавлено флагом сухого прогона — записано в лог, не отправлено.
+  SUPPRESSED
+}
+
+enum ReminderSourceType {
+  OCCURRENCE
+  TASK
+  DAY_PLAN
+  COORDINATION
+}
+
+/// Запланированная отправка напоминания.
+///
+/// Уникальный индекс на (источник, ступень, время) — единственное, что
+
+/// материализации правил.
+model ReminderJob {
+  id String @id @default(cuid())
+
+  sourceType ReminderSourceType @default(OCCURRENCE)
+  /// ID вхождения, задачи или плана дня.
+  sourceId   String
+  occurrenceId String?
+  seriesReminderId String?
+
+  /// Кому адресовано по замыслу.
+  recipientId Int
+  /// Кому отправлено фактически. Отличается при сухом прогоне
+  /// (REMINDER_DRY_RUN_REDIRECT_TO) — тогда уходит разработчику.
+  sentToId    Int?
+
+  fireAt  DateTime
+  channel ReminderChannel
+  /// Готовый текст на момент планирования.
+  message String
+
+  status   ReminderJobStatus @default(PENDING)
+  sentAt   DateTime?
+  ackAt    DateTime?
+  attempts Int               @default(0)
+  lastError String?
+
+  /// ID сообщения в Битриксе — чтобы заменить его после подтверждения
+  /// и убрать кнопки.
+  bitrixMessageId Int?
+  /// ID задания в BullMQ — для отмены при переносе вхождения.
+  queueJobId      String?
+
+  /// Ждёт подтверждения: по нему воркер ищет, что пора эскалировать.
+  awaitingAck Boolean @default(false)
+  escalatedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  occurrence Occurrence?     @relation(fields: [occurrenceId], references: [id], onDelete: Cascade)
+  reminder   SeriesReminder? @relation(fields: [seriesReminderId], references: [id], onDelete: Cascade)
+
+  /// recipientId в ключе: ассистент (делегирование) получает СВОЮ копию
+  /// каждого напоминания руководителя — две строки на одно событие.
+  @@unique([sourceType, sourceId, seriesReminderId, fireAt, recipientId], name: "reminder_idempotency")
+  @@index([status, fireAt])
+  @@index([recipientId, fireAt])
+  @@index([awaitingAck, fireAt])
+  @@map("reminder_job")
+}
+
+/* ================================================================== */
+/*  Планирование дня                                                   */
+/* ================================================================== */
+
+enum DayPlanStatus {
+  DRAFT
+  /// День спланирован и подтверждён.
+  COMMITTED
+  /// Вечерний разбор проведён.
+  REVIEWED
+}
+
+/// План на день — то, что сейчас вручную пишет бизнес-ассистент.
+model DayPlan {
+  id      String   @id @default(cuid())
+  ownerId Int
+  /// Дата без времени, в зоне пользователя.
+  date    DateTime @db.Date
+
+  status DayPlanStatus @default(DRAFT)
+
+  /// Главное на сегодня — одна формулировка, которая едет в печать крупно.
+  intention String?
+
+  /// Сколько минут запланировано. Сравнение с длиной рабочего дня даёт
+  /// предупреждение о перегрузе.
+  plannedMin Int @default(0)
+
+  committedAt DateTime?
+
+  /// Вечерний разбор.
+  shutdownNote String?
+  /// Оценка дня 1–5.
+  mood         Int?
+  reviewedAt   DateTime?
+  /// Координация: момент «Сдать отчёт» (дедлайн — 9:30 следующего
+  /// рабочего дня; сравнение даёт вовремя/поздно/нет).
+  reportSubmittedAt DateTime?
+  reportDraft       String?
+  reportSupplement  String?
+  reportAutomatic   Boolean   @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  owner      BitrixUser  @relation(fields: [ownerId], references: [bitrixId], onDelete: Cascade)
+  timeBlocks TimeBlock[]
+  notes      Note[]
+
+  @@unique([ownerId, date])
+  @@index([date])
+  @@map("day_plan")
+}
+
+/// Тайм-блок в почасовой сетке.
+///
+/// Может быть привязан к задаче Битрикса, к вхождению правила или быть
+/// самостоятельным (фокус-время, обед, дорога).
+model TimeBlock {
+  id      String @id @default(cuid())
+  ownerId Int
+
+  startAt DateTime
+  endAt   DateTime
+
+  title String
+  color String?
+  notes String?
+
+  /// Связь с задачей Битрикса — появляется при перетаскивании задачи в сетку.
+  bitrixTaskId Int?
+  /// Связь с вхождением правила.
+  occurrenceId String?
+  dayPlanId    String?
+
+  plannedMin Int?
+  /// Фактически затраченное — для сравнения план/факт в итогах недели.
+  actualMin  Int?
+  isDone     Boolean @default(false)
+
+  sortOrder Int @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  owner      BitrixUser  @relation(fields: [ownerId], references: [bitrixId], onDelete: Cascade)
+  task       TaskMirror? @relation(fields: [bitrixTaskId], references: [bitrixId], onDelete: SetNull)
+  occurrence Occurrence? @relation(fields: [occurrenceId], references: [id], onDelete: SetNull)
+  dayPlan    DayPlan?    @relation(fields: [dayPlanId], references: [id], onDelete: SetNull)
+
+  @@index([ownerId, startAt])
+  @@index([bitrixTaskId])
+  @@map("time_block")
+}
+
+/* ================================================================== */
+/*  Блокнот и комментарии                                              */
+/* ================================================================== */
+
+enum NoteKind {
+  FREE
+  /// Заметка дня.
+  DAILY
+  /// Протокол совещания.
+  MEETING_MINUTES
+  /// Черновик отчёта собственникам — собирается автоматически, правится руками.
+  REPORT_DRAFT
+  /// План на неделю.
+  WEEKLY_PLAN
+}
+
+model Note {
+  id      String   @id @default(cuid())
+  ownerId Int
+  title   String
+  bodyMarkdown String @default("")
+  kind    NoteKind @default(FREE)
+
+  tags     String[] @default([])
+  isPinned Boolean  @default(false)
+  archivedAt DateTime?
+
+  /// Связи. Заметка может висеть на задаче, вхождении, правиле или дне.
+  bitrixTaskId Int?
+  occurrenceId String?
+  seriesId     String?
+  dayPlanId    String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  owner      BitrixUser  @relation(fields: [ownerId], references: [bitrixId], onDelete: Cascade)
+  task       TaskMirror? @relation(fields: [bitrixTaskId], references: [bitrixId], onDelete: SetNull)
+  occurrence Occurrence? @relation(fields: [occurrenceId], references: [id], onDelete: SetNull)
+  series     Series?     @relation(fields: [seriesId], references: [id], onDelete: SetNull)
+  dayPlan    DayPlan?    @relation(fields: [dayPlanId], references: [id], onDelete: SetNull)
+
+  @@index([ownerId, updatedAt])
+  @@index([bitrixTaskId])
+  @@index([kind])
+  // Полнотекстовый индекс по русской конфигурации добавляется отдельной
+  // миграцией: Prisma не описывает GIN по to_tsvector декларативно.
+  @@map("note")
+}
+
+enum CommentTarget {
+  TASK
+  OCCURRENCE
+  NOTE
+  TIME_BLOCK
+  DAY_PLAN
+  SERIES
+}
+
+enum SyncState {
+  /// Создан у нас, в Битрикс ещё не отправлен.
+  LOCAL_ONLY
+  SYNCED
+  /// Правка не доехала — висит в outbox.
+  PENDING_PUSH
+  FAILED
+}
+
+model Comment {
+  id       String        @id @default(cuid())
+  authorId Int
+  target   CommentTarget
+  targetId String
+  body     String
+
+  /// ID комментария в Битриксе. Комментарии к задачам синхронизируются
+  /// в обе стороны через `task.commentitem.*`.
+  bitrixCommentId Int?
+  bitrixTaskId    Int?
+  syncState       SyncState @default(LOCAL_ONLY)
+
+  /// Вложения: [{ diskId, name, size, contentType }] — файлы лежат в Диске
+  /// Битрикса, планнер отдаёт их через свой прокси /api/bitrix/file/[id].
+  attachments Json?
+
+  editedAt  DateTime?
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  author BitrixUser  @relation(fields: [authorId], references: [bitrixId], onDelete: Cascade)
+  task   TaskMirror? @relation(fields: [bitrixTaskId], references: [bitrixId], onDelete: SetNull)
+
+  @@unique([bitrixTaskId, bitrixCommentId])
+  @@index([target, targetId, createdAt])
+  @@map("comment")
+}
+
+/* ================================================================== */
+/*  Зеркало задач и календаря Битрикса                                 */
+/* ================================================================== */
+
+/// Локальная копия задачи Битрикса.
+///
+
+/// упирался в лимит 2 запроса/сек и работал в офлайне на телефоне.
+model TaskMirror {
+  bitrixId Int    @id
+  title    String
+  description String?
+
+  /// Коды Битрикса: 2 ждёт, 3 выполняется, 4 ждёт контроля, 5 завершена,
+  /// 6 отложена, 7 отклонена.
+  status   Int
+  priority Int    @default(1)
+
+  responsibleId Int?
+  createdById   Int?
+  accompliceIds Int[] @default([])
+  auditorIds    Int[] @default([])
+
+  deadline      DateTime?
+  startDatePlan DateTime?
+  endDatePlan   DateTime?
+  createdDate   DateTime?
+  closedDate    DateTime?
+  /// Курсор инкрементальной синхронизации: берём задачи с
+  /// `>CHANGED_DATE` больше максимального известного.
+  changedDate   DateTime?
+
+  groupId Int?
+  stageId Int?
+  flowId  Int?
+  parentId Int?
+
+  timeEstimateSec Int @default(0)
+  timeSpentSec    Int @default(0)
+  commentsCount   Int @default(0)
+  newCommentsCount Int @default(0)
+
+  isFavorite Boolean  @default(false)
+  tags       String[] @default([])
+
+  /// Объект производства из UF_CRM_TASK (первая привязка "T<hex>_<id>").
+  /// Без FK: синк задач (60 с) может опередить синк объектов (10 мин),
+  /// мягкая ссылка не ломается на гонке.
+  objectId Int?
+
+  /// Карточка Стратегического офиса из UF_CRM_TASK ("T<hex>_<id>",
+  /// смарт-процесс «Стратегические решения», с настраиваемым типом).
+  /// Тоже мягкая ссылка, по той же причине.
+  strategicId Int?
+
+  /// УСТАРЕЛО: планирование на день стало персональным — см. TaskPlan.
+  /// Колонки оставлены, чтобы не терять историю; код их не читает.
+  plannedForDate DateTime? @db.Date
+  isTriaged      Boolean   @default(false)
+  localNote      String?
+
+  lastSyncedAt DateTime @default(now())
+  deletedAt    DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  responsible BitrixUser?         @relation("taskResponsible", fields: [responsibleId], references: [bitrixId], onDelete: SetNull)
+  checklist   TaskChecklistItem[]
+  timeBlocks  TimeBlock[]
+  plans       TaskPlan[]
+  notes       Note[]
+  comments    Comment[]
+
+  @@index([responsibleId, status])
+  @@index([deadline])
+  @@index([changedDate])
+  @@index([plannedForDate])
+  @@index([groupId])
+  @@index([objectId])
+  @@index([strategicId])
+  @@map("task_mirror")
+}
+
+/// Одноразовый билет входа: мост мобильного приложения / iframe с
+/// заблокированными cookies получает билет, а /api/bitrix/magic обменивает
+/// его на cookie-сессию УЖЕ в first-party контексте (верхнее окно).
+model LoginTicket {
+  id           String   @id @default(cuid())
+  bitrixUserId Int
+  tokenHash    String   @unique
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+
+  @@index([expiresAt])
+  @@map("login_ticket")
+}
+
+/// Делегирование планнера: ассистент полностью ведёт планнер руководителя.
+///
+
+
+/// выбранный «контекст» делает все выборки и правки от имени руководителя
+/// (аудит при этом пишет настоящего автора).
+model Delegation {
+  id          String  @id @default(cuid())
+  /// Кто ведёт (ассистент).
+  assistantId Int
+  /// Чей планнер (руководитель).
+  principalId Int
+  note        String?
+
+  createdAt DateTime @default(now())
+
+  assistant BitrixUser @relation("delegationAssistant", fields: [assistantId], references: [bitrixId], onDelete: Cascade)
+  principal BitrixUser @relation("delegationPrincipal", fields: [principalId], references: [bitrixId], onDelete: Cascade)
+
+  @@unique([assistantId, principalId])
+  @@index([assistantId])
+  @@map("delegation")
+}
+
+/// Сообщение чата с ИИ-секретарём: история хранится на сервере,
+/// переживает закрытие вкладки и смену устройства.
+model SecretaryMessage {
+  id      String @id @default(cuid())
+  ownerId Int
+  /// 'user' | 'assistant'
+  role    String
+  content String
+
+  createdAt DateTime @default(now())
+
+  owner BitrixUser @relation(fields: [ownerId], references: [bitrixId], onDelete: Cascade)
+
+  @@index([ownerId, createdAt])
+  @@map("secretary_message")
+}
+
+/// Пункт плана на день: простой список дел, как пишет ассистент.
+///
+/// По умолчанию БЕЗ времени — «что сделать сегодня» списком; время
+/// опционально (minutes от полуночи МСК). Это не событие календаря:
+/// пункты не попадают в сетку часов и в напоминания.
+model DayPlanItem {
+  id      String   @id @default(cuid())
+  ownerId Int
+  /// День (полночь UTC, как DayPlan.date).
+  date    DateTime @db.Date
+  text    String
+  /// Время МСК в минутах от полуночи; null — пункт без времени.
+  minutes Int?
+  isDone  Boolean  @default(false)
+  sortOrder Int    @default(0)
+
+  /// Координация: перенос пункта возможен ТОЛЬКО с причиной (причина
+  /// ложится Comment'ом target=DAY_PLAN). carriedFrom — исходный день
+  /// первого переноса; moveCount растёт при каждом.
+  carriedFrom DateTime? @db.Date
+  moveCount   Int       @default(0)
+  /// Отменён при разборе отчёта (с обязательной причиной).
+  cancelledAt  DateTime?
+  cancelReason String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  owner BitrixUser @relation(fields: [ownerId], references: [bitrixId], onDelete: Cascade)
+
+  @@index([ownerId, date])
+  @@map("day_plan_item")
+}
+
+/// История исходящих переносов для отчёта на исходную дату.
+model DayPlanMove {
+  id              String   @id @default(cuid())
+  ownerId         Int
+  itemId          String
+  sourceDate      DateTime @db.Date
+  destinationDate DateTime @db.Date
+  title           String
+  reason          String
+  createdAt       DateTime @default(now())
+
+  owner BitrixUser @relation(fields: [ownerId], references: [bitrixId], onDelete: Cascade)
+
+  @@index([sourceDate, ownerId])
+  @@map("day_plan_move")
+}
+
+/// Журнал переносов дедлайнов битрикс-задач (Координация): из планнера —
+/// только с причиной; сделанные напрямую в Битриксе ловит синк и пишет
+
+model DeadlineShift {
+  id           String   @id @default(cuid())
+  bitrixTaskId Int
+  /// Кто перенёс из планнера; null — перенос замечен синком (Битрикс).
+  byUserId    Int?
+  oldDeadline DateTime?
+  newDeadline DateTime?
+  reason      String?
+  source      String   @default("PLANNER")
+  createdAt   DateTime @default(now())
+
+  @@index([bitrixTaskId])
+  @@index([createdAt])
+  @@map("deadline_shift")
+}
+
+/// Список отслеживаемых в «Координации» — у каждого координатора свой.
+model CoordinationWatch {
+  id        String @id @default(cuid())
+  ownerId   Int
+  watchedId Int
+  sortOrder Int    @default(0)
+  /// Название направления строки — как в их таблице координации
+  /// («ПТО», «Зеленое направление»); null = отдел из Битрикса.
+  label     String?
+
+  createdAt DateTime @default(now())
+
+  @@unique([ownerId, watchedId])
+  @@index([ownerId])
+  @@map("coordination_watch")
+}
+
+model CoordinationWeek {
+  ownerId     Int
+  /// Среда, первый день периода. Последний день — следующий вторник.
+  weekStart   DateTime @db.Date
+  planText    String?
+  planSubmittedAt DateTime?
+  itemsReady Boolean @default(false)
+  reportText  String?
+  reportSubmittedAt DateTime?
+  reportSupplement String?
+  reportAutomatic Boolean @default(false)
+
+  owner BitrixUser @relation(fields: [ownerId], references: [bitrixId], onDelete: Cascade)
+  items CoordinationWeekItem[]
+
+  @@id([ownerId, weekStart])
+  @@map("coordination_week")
+}
+
+enum CoordinationWeekItemStatus {
+  PENDING
+  DONE
+  NOT_DONE
+  MOVED
+}
+
+model CoordinationWeekItem {
+  id String @id @default(cuid())
+  ownerId Int
+  weekStart DateTime @db.Date
+  text String
+  position Int
+  status CoordinationWeekItemStatus @default(PENDING)
+  reason String?
+  movedTo DateTime? @db.Date
+  carriedFrom DateTime? @db.Date
+  carriedFromId String? @unique
+
+  week CoordinationWeek @relation(fields: [ownerId, weekStart], references: [ownerId, weekStart], onDelete: Cascade)
+
+  @@index([ownerId, weekStart, position])
+  @@map("coordination_week_item")
+}
+
+/// Объект производства — элемент смарт-процесса «Производство»
+///. Задачи привязываются через UF_CRM_TASK = "T<hex>_<id>".
+model ProductionObject {
+  bitrixId     Int       @id
+  title        String
+  stageId      String?
+  assignedById Int?
+  beginDate    DateTime?
+  closeDate    DateTime?
+
+  lastSyncedAt DateTime @default(now())
+  deletedAt    DateTime?
+
+  @@index([closeDate])
+  @@map("production_object")
+}
+
+/// Карточка Стратегического офиса — элемент смарт-процесса
+/// «Стратегические решения». Зеркалится тем же тиком,
+/// что и объекты производства. Задачи ссылаются через TaskMirror.strategicId.
+model StrategyCard {
+  bitrixId     Int       @id
+  title        String
+  stageId      String?
+  assignedById Int?
+  createdById  Int?
+  beginDate    DateTime?
+  closeDate    DateTime?
+
+  lastSyncedAt DateTime @default(now())
+  deletedAt    DateTime?
+
+  @@index([closeDate])
+  @@index([stageId])
+  @@map("strategy_card")
+}
+
+/// Личный план задач на день.
+///
+/// Заменяет общие TaskMirror.plannedForDate/isTriaged: каждый сотрудник
+/// раскладывает задачи портала по СВОИМ дням независимо — иначе два
+/// пользователя перезатирали бы план друг друга в общем зеркале.
+model TaskPlan {
+  id           String   @id @default(cuid())
+  ownerId      Int
+  bitrixTaskId Int
+  /// Дата без времени (полночь UTC, как DayPlan.date).
+  date         DateTime @db.Date
+  sortOrder    Int      @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  owner BitrixUser @relation(fields: [ownerId], references: [bitrixId], onDelete: Cascade)
+  task  TaskMirror @relation(fields: [bitrixTaskId], references: [bitrixId], onDelete: Cascade)
+
+  /// Задача планируется максимум на один день на пользователя —
+  /// семантика прежней единственной колонки plannedForDate.
+  @@unique([ownerId, bitrixTaskId])
+  @@index([ownerId, date])
+  @@map("task_plan")
+}
+
+model TaskChecklistItem {
+  id           String  @id @default(cuid())
+  bitrixTaskId Int
+  bitrixItemId Int?
+  title        String
+  isComplete   Boolean @default(false)
+  sortIndex    Int     @default(0)
+  parentItemId Int?
+
+  task TaskMirror @relation(fields: [bitrixTaskId], references: [bitrixId], onDelete: Cascade)
+
+  @@unique([bitrixTaskId, bitrixItemId])
+  @@index([bitrixTaskId])
+  @@map("task_checklist_item")
+}
+
+model CalendarSectionMirror {
+  bitrixId  Int     @id
+  name      String
+  ownerId   Int
+  calType   String
+  color     String?
+
+
+  canWrite  Boolean @default(false)
+  isPrimary Boolean @default(false)
+
+  lastSyncedAt DateTime @default(now())
+
+  events CalendarEventMirror[]
+
+  @@index([ownerId])
+  @@map("calendar_section_mirror")
+}
+
+/// Локальная копия события календаря Битрикса.
+model CalendarEventMirror {
+  bitrixId    Int      @id
+  parentId    Int?
+  name        String
+  description String?
+  /// Храним в UTC. Портал отдаёт `DD.MM.YYYY HH:mm:ss` в зоне события —
+  /// конвертируем при приёме.
+  startAt     DateTime
+  endAt       DateTime
+  isAllDay    Boolean  @default(false)
+  timeZone    String   @default("Europe/Moscow")
+
+  sectionId Int
+  ownerId   Int?
+  location  String?
+  color     String?
+  accessibility String?
+  importance    String?
+
+  /// Правило повторения Битрикса. У встреч собственников пустое — их
+  /// заводят вручную, и это именно то, что заменяет наш движок правил.
+  rruleRaw     Json?
+  hasRecurrence Boolean @default(false)
+  attendeeIds  Int[]   @default([])
+  isMeeting    Boolean @default(false)
+
+  /// Вхождение нашего правила, создавшее это событие.
+  createdFromOccurrenceId String?
+
+  lastSyncedAt DateTime @default(now())
+  deletedAt    DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  section CalendarSectionMirror @relation(fields: [sectionId], references: [bitrixId], onDelete: Cascade)
+
+  @@index([ownerId, startAt])
+  @@index([startAt, endAt])
+  @@index([sectionId])
+  @@map("calendar_event_mirror")
+}
+
+/* ================================================================== */
+/*  Надёжная запись в Битрикс и состояние синхронизации                */
+/* ================================================================== */
+
+enum OutboxStatus {
+  PENDING
+  PROCESSING
+  DONE
+  FAILED
+  /// Отброшено после исчерпания попыток — требует ручного разбора.
+  DEAD
+}
+
+/// Исходящее изменение в Битрикс.
+///
+/// Паттерн Outbox: интерфейс пишет в свою БД и отвечает пользователю сразу,
+/// воркер доставляет в Битрикс с ретраями. Без него любой сбой REST —
+/// это молча потерянная правка.
+model OutboxEvent {
+  id String @id @default(cuid())
+
+  /// Метод REST, например `tasks.task.update`.
+  method String
+  payload Json
+
+
+  asUserId Int?
+
+  /// Что это меняет — для схлопывания повторных правок одного объекта.
+  entityType String
+  entityId   String
+
+  status   OutboxStatus @default(PENDING)
+  attempts Int          @default(0)
+  maxAttempts Int       @default(6)
+  nextAttemptAt DateTime @default(now())
+  lastError String?
+  /// Ответ Битрикса при успехе — например, ID созданного события.
+  result   Json?
+
+  processedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([status, nextAttemptAt])
+  @@index([entityType, entityId])
+  @@map("outbox_event")
+}
+
+/// Курсор синхронизации по сущности.
+model SyncCursor {
+  /// `tasks`, `calendar:16`, `users`, `comments:1234`.
+  entity String @id
+
+  /// Максимальная дата изменения, которую уже забрали.
+  lastChangedDate DateTime?
+  lastRunAt       DateTime?
+  lastSuccessAt   DateTime?
+  /// Сколько объектов обработано за последний прогон.
+  lastCount       Int       @default(0)
+  errorCount      Int       @default(0)
+  lastError       String?
+  /// Идёт ли полный бэкфилл — чтобы инкрементальный прогон не мешал.
+  backfillDone    Boolean   @default(false)
+  backfillCursor  String?
+
+  updatedAt DateTime @updatedAt
+
+  @@map("sync_cursor")
+}
+
+/* ================================================================== */
+/*  Аудит                                                              */
+/* ================================================================== */
+
+model AuditLog {
+  id       String   @id @default(cuid())
+  actorId  Int?
+  action   String
+  entityType String
+  entityId String?
+  /// Что изменилось: `{ "before": {...}, "after": {...} }`.
+  changes  Json?
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  actor BitrixUser? @relation(fields: [actorId], references: [bitrixId], onDelete: SetNull)
+
+  @@index([entityType, entityId, createdAt])
+  @@index([actorId, createdAt])
+  @@map("audit_log")
+}
+
+/* ================================================================== */
+/*  ИИ-ассистент                                                       */
+/* ================================================================== */
+
+model AiThread {
+  id      String  @id @default(cuid())
+  ownerId Int
+  title   String?
+  /// Откуда начат разговор: `app`, `bot`, `mcp`.
+  origin  String  @default("app")
+  /// ID диалога Битрикса, если разговор идёт в чате с ботом.
+  bitrixDialogId String?
+  model   String?
+  archivedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  owner    BitrixUser  @relation(fields: [ownerId], references: [bitrixId], onDelete: Cascade)
+  messages AiMessage[]
+
+  @@index([ownerId, updatedAt])
+  @@index([bitrixDialogId])
+  @@map("ai_thread")
+}
+
+model AiMessage {
+  id       String @id @default(cuid())
+  threadId String
+  /// `user`, `assistant`, `tool`, `system`.
+  role     String
+  content  String
+  /// Вызовы инструментов и их результаты.
+  toolCalls Json?
+  /// Расход токенов — для контроля стоимости OpenRouter.
+  promptTokens     Int?
+  completionTokens Int?
+  model     String?
+  createdAt DateTime @default(now())
+
+  thread AiThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@index([threadId, createdAt])
+  @@map("ai_message")
+}
+
+/* ================================================================== */
+/*  MCP-мост (OAuth 2.1 + динамическая регистрация клиентов)           */
+/* ================================================================== */
+
+/// Клиент MCP, зарегистрированный динамически (RFC 7591).
+///
+/// Claude.ai и ChatGPT регистрируются сами при добавлении коннектора —
+/// заранее создавать клиента вручную не нужно.
+model McpClient {
+  id           String   @id @default(cuid())
+  clientId     String   @unique
+  /// Хэш секрета. Публичные клиенты (PKCE) секрета не имеют.
+  clientSecretHash String?
+  clientName   String
+  redirectUris String[]
+  grantTypes   String[] @default(["authorization_code", "refresh_token"])
+  scopes       String[] @default(["planner:read", "planner:write"])
+  /// Публичный клиент — обязателен PKCE S256.
+  isPublic     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+
+  tokens    McpToken[]
+  authCodes McpAuthCode[]
+
+  @@map("mcp_client")
+}
+
+/// Код авторизации OAuth. Одноразовый, живёт минуты.
+model McpAuthCode {
+  code         String   @id
+  clientId     String
+  bitrixUserId Int
+  redirectUri  String
+  scopes       String[]
+  /// PKCE: challenge и метод. S256 обязателен по OAuth 2.1.
+  codeChallenge       String
+  codeChallengeMethod String   @default("S256")
+  expiresAt    DateTime
+  usedAt       DateTime?
+  createdAt    DateTime @default(now())
+
+  client McpClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@map("mcp_auth_code")
+}
+
+model McpToken {
+  id           String   @id @default(cuid())
+  /// Хэш токена — сам токен отдаётся клиенту один раз.
+  tokenHash    String   @unique
+  refreshTokenHash String? @unique
+  clientId     String
+  bitrixUserId Int
+  scopes       String[]
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  lastUsedAt   DateTime?
+  createdAt    DateTime @default(now())
+
+  client McpClient  @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  user   BitrixUser @relation(fields: [bitrixUserId], references: [bitrixId], onDelete: Cascade)
+
+  @@index([bitrixUserId])
+  @@index([expiresAt])
+  @@map("mcp_token")
+}
+
+/* ================================================================== */
+/*  Печать и выгрузки                                                  */
+/* ================================================================== */
+
+enum PrintDocType {
+  DAY_PLAN
+  WEEK_PLAN
+  MONTH_PLAN
+  AGENDA
+  MEETING_MINUTES
+  /// Черновик месячного отчёта собственникам.
+  OWNERS_REPORT
+  TASK_LIST
+  WEEKLY_REVIEW
+}
+
+enum PrintJobStatus {
+  PENDING
+  RENDERING
+  DONE
+  FAILED
+}
+
+/// Задание на генерацию PDF.
+///
+/// Рендерит воркер через headless Chromium по print-роуту приложения —
+/// поэтому PDF и `Ctrl+P` дают одинаковый результат.
+model PrintJob {
+  id      String       @id @default(cuid())
+  ownerId Int
+  docType PrintDocType
+
+  /// Параметры документа: диапазон дат, ориентация, ч/б, включать ли заметки.
+  params Json @default("{}")
+
+  status PrintJobStatus @default(PENDING)
+  /// Путь к готовому файлу в STORAGE_DIR.
+  filePath String?
+  fileSize Int?
+  /// Одноразовый токен, которым воркер открывает print-роут.
+  renderToken String?
+  error    String?
+
+  startedAt   DateTime?
+  completedAt DateTime?
+  /// Когда файл можно удалить.
+  expiresAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  owner BitrixUser @relation(fields: [ownerId], references: [bitrixId], onDelete: Cascade)
+
+  @@index([ownerId, createdAt])
+  @@index([status])
+  @@map("print_job")
+}

@@ -1,0 +1,59 @@
+# Секреты — никогда в репозиторий
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# Зависимости
+node_modules/
+.pnpm-store/
+
+# Сборка
+.next/
+out/
+dist/
+build/
+*.tsbuildinfo
+
+# Prisma
+packages/db/prisma/migrations/dev.db*
+packages/db/generated/
+
+# Тесты и отчёты
+coverage/
+playwright-report/
+test-results/
+blob-report/
+.vitest/
+
+# PDF и выгрузки (генерируются)
+storage/
+tmp/
+*.pdf.tmp
+
+# Capacitor / мобильное
+apps/mobile/ios/
+apps/mobile/android/
+apps/mobile/www/
+
+# Логи
+*.log
+npm-debug.log*
+pnpm-debug.log*
+logs/
+
+# Редакторы и ОС
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.codex/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Docker
+infra/data/
+infra/caddy-data/
+infra/caddy-config/

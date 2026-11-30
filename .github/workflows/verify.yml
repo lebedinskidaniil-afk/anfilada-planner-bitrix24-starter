@@ -1,0 +1,32 @@
+name: Проверка комплекта
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Проверка конфигурации
+        run: |
+          cp .env.example .env
+          docker compose --env-file .env -f infra/docker-compose.yml --profile standalone-edge config --quiet
+      - name: Сборка web и worker
+        run: docker compose --env-file .env -f infra/docker-compose.yml build web worker
+      - name: Запуск на пустой базе
+        run: |
+          docker compose --env-file .env -f infra/docker-compose.yml up -d --wait postgres
+          docker compose --env-file .env -f infra/docker-compose.yml run --rm web pnpm --filter @planner/db exec prisma migrate deploy
+          docker compose --env-file .env -f infra/docker-compose.yml -f infra/publish-loopback.yml up -d --wait web
+          curl -fsS http://127.0.0.1:3100/api/health | grep -F '"db":true'
+      - name: Автоматические тесты
+        run: |
+          docker compose --env-file .env -f infra/docker-compose.yml exec -T web pnpm test
+          node --test integrations/coordination-sheet/merge.test.cjs

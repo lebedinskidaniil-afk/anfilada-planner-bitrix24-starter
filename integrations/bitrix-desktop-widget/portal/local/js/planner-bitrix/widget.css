@@ -1,0 +1,157 @@
+#planner-bitrix-widget {
+  position: fixed;
+  right: 74px;
+  bottom: 24px;
+  z-index: 4600;
+  display: grid;
+  justify-items: end;
+  gap: 10px;
+  color: #1c2633;
+  font: 15px/1.4 system-ui, sans-serif;
+}
+
+#planner-bitrix-widget [hidden] { display: none !important; }
+#planner-bitrix-widget button { font: inherit; cursor: pointer; }
+#planner-bitrix-widget button:disabled { opacity: .55; cursor: default; }
+#planner-bitrix-widget :focus-visible { outline: 2px solid #3564a7; outline-offset: 3px; }
+
+#planner-bitrix-widget .apw-trigger {
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  border: 2px solid #344255;
+  border-radius: 12px;
+  background: #fff;
+  color: #263f5d;
+  box-shadow: 3px 3px 0 #344255;
+}
+
+#planner-bitrix-widget .apw-calendar {
+  width: 22px;
+  height: 21px;
+  box-sizing: border-box;
+  border: 2px solid currentColor;
+  border-top-width: 5px;
+  border-radius: 3px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 14px;
+}
+
+#planner-bitrix-widget .apw-panel {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(398px, calc(100vw - 98px));
+  max-height: min(540px, calc(100vh - 104px));
+  border: 2px solid #344255;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 4px 4px 0 #344255, 0 10px 30px #18253829;
+  overflow: hidden;
+  animation: apw-enter 150ms ease-out;
+}
+
+#planner-bitrix-widget .apw-head,
+#planner-bitrix-widget .apw-footer {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 14px;
+  background: #f4f6f9;
+}
+
+#planner-bitrix-widget .apw-head { border-bottom: 1px solid #dce2ea; }
+#planner-bitrix-widget .apw-footer { border-top: 1px solid #dce2ea; font-size: 13px; }
+#planner-bitrix-widget h2 { margin: 0; font-size: 16px; color: inherit; }
+#planner-bitrix-widget p { margin: 0; }
+#planner-bitrix-widget .apw-date { color: #536276; font-size: 13px; }
+#planner-bitrix-widget .apw-date:empty { display: none; }
+#planner-bitrix-widget .apw-body { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 10px 14px; }
+#planner-bitrix-widget .apw-status { font-size: 13px; color: #536276; }
+#planner-bitrix-widget .apw-intention { margin-top: 8px; font-weight: 600; overflow-wrap: anywhere; }
+#planner-bitrix-widget .apw-list { padding: 0; margin: 6px 0 0; list-style: none; }
+#planner-bitrix-widget .apw-list li + li { border-top: 1px solid #e3e8ee; }
+#planner-bitrix-widget .apw-list label { display: flex; align-items: flex-start; gap: 9px; padding: 8px 0 2px; cursor: pointer; }
+#planner-bitrix-widget .apw-list span { min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
+#planner-bitrix-widget .apw-list label:has(input:checked) span { color: #516373; text-decoration: line-through; }
+#planner-bitrix-widget .apw-list input { flex: 0 0 auto; width: 17px; height: 17px; margin: 2px 0 0; accent-color: #285d55; }
+#planner-bitrix-widget .apw-close { width: 32px; height: 32px; font-size: 22px; line-height: 1; }
+#planner-bitrix-widget .apw-close,
+#planner-bitrix-widget .apw-refresh { color: inherit; border: 1px solid #adb8c8; border-radius: 6px; background: #fff; }
+#planner-bitrix-widget .apw-refresh { min-height: 32px; padding: 3px 7px; }
+#planner-bitrix-widget .apw-footer a { color: #254b77; text-decoration: underline; font-weight: 650; }
+
+#planner-bitrix-widget .apw-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  flex: 0 0 auto;
+  gap: 6px;
+  padding: 7px 14px;
+  border-bottom: 1px solid #dce2ea;
+}
+
+#planner-bitrix-widget .apw-tabs button,
+#planner-bitrix-widget .apw-filters button,
+#planner-bitrix-widget .apw-plan-toolbar button,
+#planner-bitrix-widget .apw-editor button,
+#planner-bitrix-widget .apw-chat-form button {
+  min-height: 32px;
+  padding: 3px 8px;
+  border: 1px solid #adb8c8;
+  border-radius: 6px;
+  background: #fff;
+  color: #263f5d;
+  font-size: 13px;
+}
+
+#planner-bitrix-widget .apw-tabs button[aria-pressed='true'],
+#planner-bitrix-widget .apw-filters button[aria-pressed='true'] { background: #e7edf5; font-weight: 650; }
+#planner-bitrix-widget .apw-plan-toolbar,
+#planner-bitrix-widget .apw-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
+#planner-bitrix-widget .apw-plan-toolbar .apw-primary,
+#planner-bitrix-widget .apw-editor .apw-primary { margin-left: auto; background: #344e6d; border-color: #344e6d; color: #fff; font-weight: 650; }
+#planner-bitrix-widget .apw-plan-toolbar input,
+#planner-bitrix-widget .apw-editor input,
+#planner-bitrix-widget .apw-editor textarea {
+  min-width: 0;
+  box-sizing: border-box;
+  border: 1px solid #7b8ba0;
+  border-radius: 6px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  padding: 5px 7px;
+}
+#planner-bitrix-widget .apw-plan-toolbar input,
+#planner-bitrix-widget .apw-editor input { min-height: 32px; font-size: 13px; }
+#planner-bitrix-widget .apw-row-actions { display: flex; flex-wrap: wrap; gap: 3px 12px; margin-left: 26px; padding-bottom: 6px; }
+#planner-bitrix-widget .apw-row-actions button { border: 0; background: transparent; color: #254b77; padding: 2px 0; font-size: 12px; text-decoration: underline; text-underline-offset: 2px; }
+#planner-bitrix-widget .apw-editor { display: grid; gap: 7px; margin: 8px 0 10px; padding: 10px; background: #f4f6f9; border: 1px solid #cbd5e1; border-radius: 8px; }
+#planner-bitrix-widget .apw-editor-item { color: #45556a; overflow-wrap: anywhere; }
+#planner-bitrix-widget .apw-editor label { display: grid; gap: 4px; color: #45556a; font-size: 13px; }
+#planner-bitrix-widget .apw-editor label textarea { width: 100%; resize: vertical; min-height: 72px; font-size: 14px; }
+#planner-bitrix-widget .apw-editor-buttons { display: flex; gap: 6px; }
+#planner-bitrix-widget .apw-editor-error { color: #922a2f; font-size: 13px; }
+#planner-bitrix-widget .apw-editor-error:empty,
+#planner-bitrix-widget .apw-task-status:empty { display: none; }
+#planner-bitrix-widget .apw-task-list li { padding: 8px 0; }
+#planner-bitrix-widget .apw-task-list a { color: #254b77; text-decoration: underline; overflow-wrap: anywhere; font-weight: 600; }
+#planner-bitrix-widget .apw-task-list p { color: #536276; font-size: 13px; }
+#planner-bitrix-widget .apw-task-list .apw-task-overdue { color: #922a2f; font-weight: 600; }
+#planner-bitrix-widget .apw-chat { display: flex; flex-direction: column; min-height: 0; padding: 9px 14px; gap: 6px; }
+#planner-bitrix-widget .apw-chat-log { overflow: auto; overscroll-behavior: contain; min-height: 32px; }
+#planner-bitrix-widget .apw-chat-log p { margin-bottom: 5px; padding: 7px 9px; border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
+#planner-bitrix-widget .apw-from-user { margin-left: 19px; background: #e7edf5; }
+#planner-bitrix-widget .apw-from-secretary { margin-right: 19px; background: #f4f6f9; }
+#planner-bitrix-widget .apw-chat-status { color: #536276; font-size: 13px; }
+#planner-bitrix-widget .apw-chat-status:empty { display: none; }
+#planner-bitrix-widget .apw-chat-form { flex: 0 0 auto; display: flex; align-items: flex-end; gap: 6px; }
+#planner-bitrix-widget .apw-chat-form textarea { box-sizing: border-box; flex: 1 1 auto; min-width: 0; padding: 6px; border: 1px solid #7b8ba0; border-radius: 6px; resize: vertical; max-height: 120px; font: inherit; color: inherit; }
+
+@keyframes apw-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { #planner-bitrix-widget .apw-panel { animation: none; } }

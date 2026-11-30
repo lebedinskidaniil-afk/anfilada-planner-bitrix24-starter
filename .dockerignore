@@ -1,0 +1,17 @@
+# Секреты в образ не попадают никогда — конфигурация только через env.
+.env
+.env.*
+!.env.example
+
+node_modules
+**/node_modules
+**/dist
+**/.next
+**/*.tsbuildinfo
+packages/db/generated
+infra/data
+infra/caddy-data
+infra/caddy-config
+.git
+docs
+*.log

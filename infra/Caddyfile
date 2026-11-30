@@ -1,0 +1,48 @@
+# Обратный прокси для планнера.
+#
+# Главное здесь — заголовки, без которых приложение не откроется внутри
+# Битрикса. Это самая частая причина «белого экрана» при встройке.
+
+{
+	email {$ACME_EMAIL}
+	# Логи в stdout — забирает docker compose logs
+	log {
+		output stdout
+		format console
+	}
+}
+
+{$PLANNER_DOMAIN} {
+	encode zstd gzip
+
+	header {
+		# Разрешаем встройку ТОЛЬКО с портала Битрикса.
+		# X-Frame-Options намеренно не ставим: DENY/SAMEORIGIN убьёт iframe,
+		# а ALLOW-FROM устарел и игнорируется браузерами. Актуальный механизм —
+		# frame-ancestors в CSP.
+		Content-Security-Policy "frame-ancestors https://{$BITRIX_PORTAL_DOMAIN}; upgrade-insecure-requests"
+		-X-Frame-Options
+
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		# Серверные заголовки Next.js наружу не нужны
+		-Server
+		-X-Powered-By
+	}
+
+	# Статика Next.js — кэшируем надолго, имена файлов хэшированы
+	@static path /_next/static/* /fonts/* /icons/*
+	header @static Cache-Control "public, max-age=31536000, immutable"
+
+	reverse_proxy web:3000 {
+		# Приложение должно видеть исходный хост и схему, иначе ссылки в
+		# OAuth-метаданных и в PDF соберутся на внутренний адрес.
+		header_up Host {host}
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+		# WebSocket для живого обновления планнера
+		header_up Connection {>Connection}
+		header_up Upgrade {>Upgrade}
+	}
+}
