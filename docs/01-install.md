@@ -6,9 +6,11 @@
 
 Замените пример `planner.example.com` своим доменом, а `portal.example.com` — доменом своего Битрикса. `APP_URL`, `PLANNER_DOMAIN` и `OPENROUTER_SITE_URL` должны указывать на один экземпляр Планнера.
 
+Клонируйте приватный репозиторий после получения доступа. Если вам передали ZIP, распакуйте его и начните с команды `cd`.
+
 ```sh
-git clone <URL-репозитория>
-cd planner-bitrix24-starter
+git clone https://github.com/lebedinskidaniil-afk/anfilada-planner-bitrix24-starter.git
+cd anfilada-planner-bitrix24-starter
 cp .env.example .env
 chmod 600 .env
 openssl rand -hex 32
